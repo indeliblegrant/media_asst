@@ -13,10 +13,10 @@ android {
         applicationId = "com.pulpit.scripture"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
-        // Keep the APK smaller: phones are arm64 / armv7. Add "x86_64" for emulators.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        versionCode = 2
+        versionName = "2.0"
+        // Whisper needs a reasonably modern phone: 64-bit ARM only (almost every phone since 2017)
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     buildTypes {
@@ -26,11 +26,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+        // the sherpa-onnx library may be built with a slightly newer Kotlin
+        freeCompilerArgs += listOf("-Xskip-metadata-version-check")
+    }
     buildFeatures { compose = true }
     packaging { jniLibs { useLegacyPackaging = true } }
-    // Store the big offline files uncompressed so unpacking is fast
-    androidResources { noCompress += listOf("db", "mdl", "fst", "int", "mat", "conf", "stats", "dubm", "ie") }
+    // Keep the big model files uncompressed so they load straight from the APK
+    androidResources { noCompress += listOf("db", "onnx") }
 }
 
 dependencies {
@@ -49,7 +53,6 @@ dependencies {
     implementation("androidx.room:room-ktx:$room")
     ksp("androidx.room:room-compiler:$room")
 
-    // Offline speech recognition
-    implementation("com.alphacephei:vosk-android:0.3.47")
-    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    // Offline speech (Whisper) via sherpa-onnx. The .aar is downloaded into app/libs by the build workflow.
+    implementation(files("libs/sherpa-onnx-2.0.3.aar"))
 }

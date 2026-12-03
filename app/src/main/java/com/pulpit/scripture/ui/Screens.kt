@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -26,21 +27,60 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulpit.scripture.*
 import com.pulpit.scripture.data.BibleBooks
 import com.pulpit.scripture.voice.ModelState
+import com.pulpit.scripture.voice.WhisperEngine
+
+val LocalListen = compositionLocalOf<() -> Unit> { {} }
+
+@Composable
+fun HamburgerIcon(color: Color) {
+    Column(Modifier.size(width = 22.dp, height = 18.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        repeat(3) { Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(color)) }
+    }
+}
 
 @Composable
 fun TopBar(title: String, vm: MainViewModel, showBack: Boolean, extra: @Composable RowScope.() -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (showBack) TextButton(onClick = { vm.back() }) { Text("\u2190 Back", fontSize = 18.sp) }
-        Text(
-            title, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1
-        )
-        extra()
-        TextButton(onClick = { vm.toggleTheme() }) { Text(if (vm.darkMode) "\u2600 Light" else "\uD83C\uDF19 Dark", fontSize = 16.sp) }
+    val listen = LocalListen.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (showBack) {
+                FilledTonalButton(
+                    onClick = { vm.back() },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                ) { Text("Back", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            }
+            Text(
+                title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
+            )
+            if (showBack) {
+                // Always-available voice button: jumps to the home screen and starts listening
+                Button(
+                    onClick = listen,
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                ) { Text("Listen", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { if (vm.current !is Screen.History) vm.go(Screen.History) }) {
+                HamburgerIcon(MaterialTheme.colorScheme.onBackground)
+                Spacer(Modifier.width(10.dp))
+                Text("History", fontSize = 16.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                extra()
+                TextButton(onClick = { vm.toggleTheme() }) { Text(if (vm.darkMode) "Light mode" else "Dark mode", fontSize = 16.sp) }
+            }
+        }
     }
+}
+
+@Composable
+private fun SmallChoice(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val m = modifier.heightIn(min = 48.dp)
+    val pad = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+    if (selected) Button(onClick = onClick, modifier = m, shape = RoundedCornerShape(12.dp), contentPadding = pad) { Text(label, fontSize = 13.sp, textAlign = TextAlign.Center) }
+    else OutlinedButton(onClick = onClick, modifier = m, shape = RoundedCornerShape(12.dp), contentPadding = pad) { Text(label, fontSize = 13.sp, textAlign = TextAlign.Center) }
 }
 
 @Composable
@@ -60,31 +100,27 @@ fun HomeScreen(vm: MainViewModel, onMic: () -> Unit) {
     val model by vm.modelState.collectAsStateWithLifecycle()
     val ready = model is ModelState.Ready
     val listening = vm.listenState == ListenState.Listening
+    val working = vm.listenState == ListenState.Working
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Pulpit Scripture", vm, showBack = false) {
-            TextButton(onClick = { vm.go(Screen.Notes) }) { Text("\uD83D\uDD16 Notes", fontSize = 16.sp) }
+            TextButton(onClick = { vm.go(Screen.Notes) }) { Text("Notes", fontSize = 16.sp) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
 
             when (val m = model) {
-                is ModelState.Unpacking -> Column {
-                    Text("Setting up offline voice engine (first launch only)\u2026 ${(m.progress * 100).toInt()}%", fontSize = 16.sp)
-                    Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(progress = { m.progress }, modifier = Modifier.fillMaxWidth())
-                }
-                is ModelState.Loading -> Column {
-                    Text("Loading voice engine\u2026", fontSize = 16.sp)
+                is ModelState.Loading, is ModelState.Idle -> Column {
+                    Text("Loading the offline speech engine (a few seconds)\u2026", fontSize = 16.sp)
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-                is ModelState.Failed -> Text("Voice engine problem: ${m.message}", color = MaterialTheme.colorScheme.error, fontSize = 16.sp)
+                is ModelState.Failed -> Text("Speech engine problem: ${m.message}", color = MaterialTheme.colorScheme.error, fontSize = 16.sp)
                 else -> {}
             }
 
             Button(
                 onClick = onMic,
-                enabled = ready && vm.listenState != ListenState.Working,
+                enabled = ready && !working,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 130.dp),
                 shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -95,10 +131,22 @@ fun HomeScreen(vm: MainViewModel, onMic: () -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("\uD83C\uDF99", fontSize = 40.sp)
                     Text(
-                        if (listening) "Listening\u2026 tap when you finish" else "Tap to listen for scripture",
+                        when {
+                            listening -> "Listening\u2026 tap when you finish"
+                            working -> "Working it out\u2026"
+                            else -> "Tap to listen for scripture"
+                        },
                         fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
                     )
                 }
+            }
+
+            if (listening) {
+                LinearProgressIndicator(progress = { vm.level }, modifier = Modifier.fillMaxWidth().height(10.dp))
+                Text(
+                    "Speak at your normal volume. It stops by itself after a short pause. If this bar barely moves, your phone isn't hearing you: try another mic type below.",
+                    fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             if (vm.heard.isNotBlank()) {
@@ -106,26 +154,33 @@ fun HomeScreen(vm: MainViewModel, onMic: () -> Unit) {
             }
             vm.message?.let { Text(it, fontSize = 18.sp) }
 
-            if (vm.options.isNotEmpty()) {
-                if (vm.options.size > 1) Text("Tap the one you want", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                // Stacked full-text cards: the page scrolls once, no tiny inner scroll boxes.
-                vm.options.toList().forEach { o ->
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable { vm.open(o) }.padding(16.dp)
-                    ) {
-                        Text(o.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(6.dp))
-                        Text(o.text ?: "Tap to pick a chapter", fontSize = 20.sp, lineHeight = 29.sp)
-                    }
+            // Just the references, stacked, so every choice is visible on one screen
+            vm.options.toList().forEach { o ->
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .clickable { vm.open(o) }.padding(vertical = 22.dp, horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(o.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
                 }
             }
 
             OutlinedButton(
                 onClick = { vm.go(Screen.Books) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = RoundedCornerShape(16.dp)
-            ) { Text("\uD83D\uDCD6  Browse books, chapters & verses", fontSize = 18.sp) }
+            ) { Text("Browse books, chapters & verses", fontSize = 18.sp) }
+
+            Text("Microphone type", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WhisperEngine.MIC_SOURCES.forEachIndexed { i, (label, _) ->
+                    SmallChoice(label, vm.micIndex == i, Modifier.weight(1f)) { vm.setMic(i) }
+                }
+            }
+            Text(
+                "Mic is the normal choice. If the phone sits on the podium and struggles to hear you, try Camcorder or Voice, tap Listen and watch the level bar.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -212,6 +267,29 @@ fun NotesScreen(vm: MainViewModel) {
                         Spacer(Modifier.height(8.dp))
                         Text("\u270E ${m.note}", fontSize = 18.sp, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+        }
+    }
+}
+
+// ---------------- History ----------------
+@Composable
+fun HistoryScreen(vm: MainViewModel) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("History", vm, true) {
+            if (vm.history.isNotEmpty()) TextButton(onClick = { vm.clearHistory() }) { Text("Clear", fontSize = 16.sp) }
+        }
+        if (vm.history.isEmpty()) {
+            Text("Nothing here yet. Scriptures you open will be listed here.", fontSize = 18.sp, modifier = Modifier.padding(16.dp))
+        }
+        LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(vm.history.toList()) { h ->
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+                        .clickable { vm.go(Screen.Reader(h.book, h.chapter, h.from, h.to)) }.padding(vertical = 18.dp, horizontal = 16.dp)
+                ) {
+                    Text(h.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }

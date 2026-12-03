@@ -45,7 +45,7 @@ fun ReaderScreen(vm: MainViewModel, r: Screen.Reader) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar("${book.name} ${r.chapter}", vm, true) {
-            TextButton(onClick = { vm.changeFont(-2) }) { Text("A\u2212", fontSize = 20.sp) }
+            TextButton(onClick = { vm.changeFont(-2) }) { Text("A-", fontSize = 20.sp) }
             TextButton(onClick = { vm.changeFont(+2) }) { Text("A+", fontSize = 20.sp) }
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(16.dp)) {

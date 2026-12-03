@@ -3,5 +3,6 @@ build/
 local.properties
 *.iml
 .idea/
-# The Vosk model is downloaded by CI (or copy it in yourself, see README). Remove this line to commit it instead.
-app/src/main/assets/vosk-model-small-en-us-0.15/
+# Downloaded by the GitHub workflow (or copy them in yourself, see README). Remove these lines to commit them instead.
+app/libs/*.aar
+app/src/main/assets/whisper-base.en/

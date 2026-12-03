@@ -1,36 +1,32 @@
 # Pulpit Scripture
 
-Offline voice-to-scripture for preaching and study. Kotlin + Jetpack Compose, Vosk speech, bundled KJV.
-No INTERNET permission: nothing is ever downloaded after install.
+Offline voice-to-scripture for preaching and study. Kotlin + Jetpack Compose, Whisper speech (base.en) via sherpa-onnx,
+bundled KJV. No INTERNET permission: nothing is ever downloaded after install.
 
-## Where the offline files go
+## Offline files
 
+    app/libs/sherpa-onnx-2.0.3.aar                      <- speech library (the workflow downloads it)
     app/src/main/assets/
-    ├── kjv.db                                  <- KJV Bible (SQLite + FTS4). Already included in this zip.
-    └── vosk-model-small-en-us-0.15/            <- Vosk model folder (contains am/, conf/, graph/, ivector/)
-        ├── am/final.mdl
-        ├── conf/
-        ├── graph/
-        └── ivector/
+    ├── kjv.db                                          <- KJV Bible (SQLite + FTS4), included
+    └── whisper-base.en/                                <- Whisper model, 3 files (the workflow downloads them)
+        ├── base.en-encoder.int8.onnx
+        ├── base.en-decoder.int8.onnx
+        └── base.en-tokens.txt
 
-* **kjv.db**: regenerate any time with `python3 tools/build_kjv_db.py` (downloads public domain KJV text, writes the DB).
-* **Vosk model**: download https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip, unzip it, and put the
-  folder (named exactly `vosk-model-small-en-us-0.15`) inside `assets/`. The GitHub workflow does this for you.
-
-First launch copies the model out of the APK once (progress bar shown); later launches reuse it.
+To add them by hand: download
+https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2,
+extract it and copy those 3 files into `assets/whisper-base.en/`; download
+https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar into `app/libs/`.
+`python3 tools/build_kjv_db.py` regenerates kjv.db.
 
 ## Build the APK in the cloud (no Android Studio)
 
-1. Create a GitHub repo, push this folder (including `.github/workflows/build-apk.yml`).
-2. Open the **Actions** tab, run **Build Pulpit Scripture APK** (it also runs on every push to main).
-3. When it finishes, download **PulpitScripture-apk** from the run page, unzip, and install `app-debug.apk`
-   (allow "install unknown apps" on the phone).
+Push this folder to GitHub, run **Build Pulpit Scripture APK** in the Actions tab, download `PulpitScripture-apk`,
+install `app-debug.apk`. Uninstall any older version first (each cloud build is signed with a new test key).
 
-The workflow downloads the Vosk model and builds `kjv.db` if they are missing, so you can push just the source.
+## How listening works
 
-## Speech examples it understands
-
-"Look at what is written in John chapter 3 verse 21 to 25", "second Timothy three sixteen",
-"arms twenty three" (Psalms), "file lemon verse six" (Philemon), "tight us two", "flip pins four thirteen",
-"have a cook two four", "revelations twenty two", or just a quoted phrase like "for God so loved the world".
-Saying "John" also offers 1 John, 2 John and 3 John as separate cards (and vice versa).
+Tap Listen, speak, pause. It records at 16 kHz, boosts the volume automatically, stops after about 1.6 seconds of quiet
+(or when you tap), then Whisper turns the clip into text and the app shows the matching scripture references.
+The level bar shows whether the phone hears you; the Microphone type buttons (Mic, Voice, Camcorder, Raw) let you
+try other phone microphone paths. 64-bit phones only.

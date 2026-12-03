@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -17,19 +17,35 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # 1) Offline speech model (bundled into the APK; users never download anything)
-      - name: Fetch Vosk small English model
+      # 1) Speech library (compiled sherpa-onnx for Android)
+      - name: Fetch sherpa-onnx library
         run: |
           set -e
-          ASSETS=app/src/main/assets
-          mkdir -p "$ASSETS"
-          if [ ! -f "$ASSETS/vosk-model-small-en-us-0.15/am/final.mdl" ]; then
-            curl -L --fail -o /tmp/vosk.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-            unzip -q /tmp/vosk.zip -d "$ASSETS"
+          mkdir -p app/libs
+          if [ ! -f app/libs/sherpa-onnx-2.0.3.aar ]; then
+            curl -L --fail -o app/libs/sherpa-onnx-2.0.3.aar \
+              https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar
           fi
-          ls "$ASSETS/vosk-model-small-en-us-0.15"
+          ls -lh app/libs
 
-      # 2) Offline KJV Bible database (verses + FTS4 index)
+      # 2) Offline Whisper base.en model (bundled into the APK; users never download anything)
+      - name: Fetch Whisper base.en model
+        run: |
+          set -e
+          DEST=app/src/main/assets/whisper-base.en
+          mkdir -p "$DEST"
+          if [ ! -f "$DEST/base.en-decoder.int8.onnx" ]; then
+            curl -L --fail -o /tmp/whisper.tar.bz2 \
+              https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2
+            tar -xjf /tmp/whisper.tar.bz2 -C /tmp
+            cp /tmp/sherpa-onnx-whisper-base.en/base.en-encoder.int8.onnx \
+               /tmp/sherpa-onnx-whisper-base.en/base.en-decoder.int8.onnx \
+               /tmp/sherpa-onnx-whisper-base.en/base.en-tokens.txt "$DEST/"
+            rm -rf /tmp/whisper.tar.bz2 /tmp/sherpa-onnx-whisper-base.en
+          fi
+          ls -lh "$DEST"
+
+      # 3) Offline KJV Bible database (verses + FTS4 index)
       - name: Build KJV database
         run: |
           if [ ! -f app/src/main/assets/kjv.db ]; then python3 tools/build_kjv_db.py; fi
